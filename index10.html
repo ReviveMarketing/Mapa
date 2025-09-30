@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Análise de Processos</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://unpkg.com/leaflet.heat@0.2.0/dist/leaflet-heat.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        
+        :root {
+            --bg-color: #f4f7fa;
+            --header-bg: #5A67D8; /* Cor inspirada no layout 'ReVive' */
+            --panel-bg: #ffffff;
+            --primary-color: #5A67D8;
+            --highlight-color: #5A67D8;
+            --text-color: #2d3748;
+            --text-muted: #718096;
+            --border-color: #e2e8f0;
+            --shadow-color: rgba(0, 0, 0, 0.05);
+        }
+
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Inter', sans-serif; background-color: var(--bg-color); }
+        #app-container { display: flex; flex-direction: column; height: 100%; }
+        #map { flex-grow: 1; z-index: 1; background-color: #a2d1ed; }
+        
+        .header { 
+            background: var(--header-bg); color: white; padding: 20px 25px 35px 25px; 
+            text-align: center; box-shadow: 0 4px 12px var(--shadow-color); z-index: 10;
+            display: flex; align-items: center; justify-content: center; gap: 10px;
+            clip-path: polygon(0 0, 100% 0, 100% 80%, 0 100%);
+        }
+        .header h1 { margin: 0; font-size: 1.6em; font-weight: 700; }
+        
+        .info-panel {
+            background: var(--panel-bg); border-radius: 12px; box-shadow: 0 10px 30px var(--shadow-color);
+            position: absolute; top: 95px; right: 15px; z-index: 1000; width: 340px;
+            max-height: calc(100vh - 115px); display: flex; flex-direction: column;
+            border: 1px solid var(--border-color);
+        }
+        
+        .info-panel-tabs { display: flex; border-bottom: 1px solid var(--border-color); padding: 5px; align-items: center; }
+        .info-panel-tab {
+            padding: 10px; cursor: pointer; border-bottom: 3px solid transparent; 
+            text-align: center; flex-grow: 1; font-size: 0.9em; font-weight: 500;
+            color: var(--text-muted); display: flex; align-items: center; justify-content: center; gap: 6px;
+            transition: all 0.2s ease-in-out; border-radius: 8px;
+        }
+        .info-panel-tab:hover { background-color: #f8f9fa; color: var(--text-color); }
+        .info-panel-tab.active { font-weight: 600; border-bottom-color: var(--primary-color); color: var(--primary-color); }
+        .info-panel-tab svg { width: 16px; height: 16px; }
+
+        #panel-content-wrapper { overflow-y: auto; }
+        .info-panel ul { list-style-type: none; padding: 0 15px 15px 15px; margin: 0; }
+        .summary-card {
+            background: linear-gradient(135deg, #f9fafb, #f1f5f9);
+            padding: 15px; margin: 15px; border-radius: 8px; border: 1px solid var(--border-color);
+        }
+        .summary-card h2 { margin: 0; font-size: 1.1em; color: var(--text-color); }
+        .summary-card b { font-size: 2em; color: var(--primary-color); font-weight: 700; }
+        
+        .info-panel li {
+            display: flex; justify-content: space-between; align-items: center; 
+            padding: 10px 5px; border-bottom: 1px solid var(--border-color); font-size: 0.9em;
+        }
+        .info-panel li:last-child { border-bottom: none; }
+        .info-panel .clickable { cursor: pointer; }
+        .info-panel .clickable:hover { background-color: #f8f9fa; }
+        .info-panel .back-button { font-weight: 600; border-bottom: none !important; color: var(--primary-color); padding: 10px; }
+        .remove-btn {
+            cursor: pointer; color: #e53e3e; font-weight: bold; font-size: 1.2em;
+            padding: 2px 6px; margin-left: 10px; border-radius: 50%;
+            transition: background-color 0.2s;
+        }
+        .remove-btn:hover { background-color: #fed7d7; }
+        .li-right-side { display: flex; align-items: center; font-weight: 500; }
+        
+        .progress-bar-container { width: 60%; }
+        .progress-bar { height: 8px; background-color: var(--primary-color); border-radius: 4px; }
+        .li-content { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+        .li-content span:first-child { font-weight: 500; }
+
+        #form-adicionar { padding: 20px; }
+        #form-adicionar h2 { text-align: center; }
+        #form-adicionar input, #form-adicionar select {
+            width: calc(100% - 24px); padding: 11px; margin-bottom: 12px;
+            border: 1px solid var(--border-color); border-radius: 8px; font-size: 0.9em;
+        }
+        #form-adicionar select { width: 100%; }
+        #form-adicionar button {
+            width: 100%; padding: 12px; background: linear-gradient(135deg, #5A67D8, #4c51bf); color: white;
+            border: none; border-radius: 8px; cursor: pointer; font-size: 1em; font-weight: 600;
+            transition: all 0.2s ease-in-out; box-shadow: 0 4px 10px rgba(90, 103, 216, 0.2);
+        }
+        #form-adicionar button:hover { transform: translateY(-2px); box-shadow: 0 6px 12px rgba(90, 103, 216, 0.3); }
+        #form-adicionar button:disabled { background: #b0bec5; cursor: not-allowed; transform: none; box-shadow: none; }
+        #form-message { font-size: 0.85em; margin-top: 12px; text-align: center; }
+    </style>
+</head>
+<body>
+    <div id="app-container">
+        <div class="header">
+             <h1>Painel Geográfico</h1>
+        </div>
+        <div id="map"></div>
+        <div class="info-panel">
+            <div class="info-panel-tabs">
+                <div class="info-panel-tab active" id="tab-processos"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>Processos</div>
+                <div class="info-panel-tab" id="tab-cidades"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path><circle cx="12" cy="10" r="3"></circle></svg>Cidades</div>
+                <div class="info-panel-tab" id="tab-estados"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon><line x1="8" y1="2" x2="8" y2="18"></line><line x1="16" y1="6" x2="16" y2="22"></line></svg>Estados</div>
+                <div class="info-panel-tab" id="tab-adicionar"><svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="16"></line><line x1="8" y1="12" x2="16" y2="12"></line></svg></div>
+            </div>
+            <div id="panel-content-wrapper">
+                <div id="summary-card-container"></div>
+                <ul id="lista-dados"></ul>
+                <div id="form-adicionar" style="display: none;">
+                    <h2>Adicionar Processo</h2>
+                    <input type="text" id="cidade-input" placeholder="Digite a Cidade/UF...">
+                    <select id="tipo-processo-select">
+                        <option>AUXILIO DOENÇA</option><option>AUX. ACT</option><option>3°</option><option>RCF</option><option>A.A.T</option><option>VIDA</option><option>APOS.</option><option>99</option><option>UBER</option><option>TRABALHISTA</option><option>LOAS</option><option>AUX. MATERNIDADE</option>
+                    </select>
+                    <button id="add-btn">Adicionar Processo</button>
+                    <p id="form-message"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let DADOS_PROCESSOS = [];
+        let geojsonData = null;
+        let statesLayer = null;
+
+        const map = L.map('map');
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { 
+            attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>'
+        }).addTo(map);
+
+        const listaDadosElement = document.getElementById('lista-dados');
+        const formAdicionar = document.getElementById('form-adicionar');
+        const summaryCardContainer = document.getElementById('summary-card-container');
+        const tabs = document.querySelectorAll('.info-panel-tab');
+
+        let dadosPorCidade = [], dadosPorEstado = [], dadosPorTipo = [];
+        
+        function salvarDados() { localStorage.setItem('painelProcessosDadosV5', JSON.stringify(DADOS_PROCESSOS)); }
+        function carregarDados() {
+            const dadosSalvos = localStorage.getItem('painelProcessosDadosV5');
+            return dadosSalvos ? JSON.parse(dadosSalvos) : [{ cidade: 'PALHOÇA/SC', lat: -27.6475, lng: -48.6683, tipo: 'AUXILIO DOENÇA' }];
+        }
+
+        function normalizar(texto) { return texto ? texto.trim().replace(/\s+/g, ' ').replace(/\s*\/\s*/g, '/').toUpperCase() : ''; }
+        
+        function processarDados() {
+            const contagemCidade = {};
+            DADOS_PROCESSOS.forEach(({ cidade, lat, lng }) => {
+                const cidadeNorm = normalizar(cidade);
+                if (contagemCidade[cidadeNorm]) { contagemCidade[cidadeNorm].count++; } 
+                else { contagemCidade[cidadeNorm] = { lat, lng, count: 1 }; }
+            });
+            dadosPorCidade = Object.entries(contagemCidade).map(([cidade, data]) => ({ cidade, ...data }));
+            
+            const contagemEstado = {};
+            dadosPorCidade.forEach(({ cidade, count }) => {
+                const partes = cidade.split('/');
+                if (partes.length > 1) {
+                    const estado = partes[partes.length - 1];
+                    contagemEstado[estado] = (contagemEstado[estado] || 0) + count;
+                }
+            });
+            dadosPorEstado = Object.entries(contagemEstado);
+            
+            const contagemTipo = {};
+            DADOS_PROCESSOS.forEach(({ tipo }) => { contagemTipo[tipo] = (contagemTipo[tipo] || 0) + 1; });
+            dadosPorTipo = Object.entries(contagemTipo);
+
+            renderizarMapa();
+            const activeTabId = document.querySelector('.info-panel-tab.active').id.replace('tab-', '');
+            mudarVisao(activeTabId);
+        }
+
+        function getStateStyle(feature) {
+            const sigla = feature.properties.sigla;
+            const temProcesso = dadosPorEstado.some(([estado]) => estado === sigla);
+            return {
+                fillColor: temProcesso ? 'var(--highlight-color)' : '#DCDCDC',
+                weight: 1,
+                opacity: 1,
+                color: 'white',
+                fillOpacity: temProcesso ? 0.6 : 0.4
+            };
+        }
+
+        function renderizarMapa() {
+            if (window.mapLayerGroup) { window.mapLayerGroup.clearLayers(); } 
+            else { window.mapLayerGroup = L.layerGroup().addTo(map); }
+            
+            if (statesLayer) {
+                statesLayer.eachLayer(layer => layer.setStyle(getStateStyle(layer.feature)));
+            }
+
+            if(dadosPorCidade.length === 0) { map.setView([-14.235, -51.925], 4); return; }
+
+            const pontos = dadosPorCidade.map(({ lat, lng, count }) => [lat, lng, count]);
+            L.heatLayer(pontos, { radius: 25, blur: 15, maxZoom: 11, gradient: {0.4: '#4a90e2', 0.65: '#90ee90', 1: '#f06e6e'} }).addTo(window.mapLayerGroup);
+
+            const bounds = [];
+            dadosPorCidade.forEach(({ cidade, lat, lng, count }) => {
+                bounds.push([lat, lng]);
+                L.circleMarker([lat, lng], {
+                    radius: 5 + Math.log(count || 1), fillColor: '#e67e22', color: "#d35400", weight: 1.5, opacity: 1, fillOpacity: 0.8
+                }).bindPopup(`<b>${cidade}</b><br>${count} processo(s)`).addTo(window.mapLayerGroup);
+            });
+            
+            if (bounds.length > 0) { map.fitBounds(bounds, { padding: [50, 50] }); }
+        }
+        
+        function renderizarLista(dados, options = {}) {
+            const { clicavel = false, deletable = false, comProgressBar = false, clickCallback = null, deleteCallback = null } = options;
+            listaDadosElement.innerHTML = '';
+            const dadosOrdenados = [...dados].sort((a, b) => b[1] - a[1]);
+            
+            dadosOrdenados.forEach(([nome, valor]) => {
+                const li = document.createElement('li');
+                const contentDiv = document.createElement('div');
+                contentDiv.className = 'li-content';
+                const nameSpan = document.createElement('span');
+                nameSpan.textContent = nome;
+                contentDiv.appendChild(nameSpan);
+
+                if(comProgressBar && DADOS_PROCESSOS.length > 0){
+                    const progressContainer = document.createElement('div');
+                    progressContainer.className = 'progress-bar-container';
+                    const progressBar = document.createElement('div');
+                    progressBar.className = 'progress-bar';
+                    progressBar.style.width = `${(valor / DADOS_PROCESSOS.length) * 100}%`;
+                    progressContainer.appendChild(progressBar);
+                    contentDiv.appendChild(progressContainer);
+                }
+
+                li.appendChild(contentDiv);
+
+                const rightSide = document.createElement('div');
+                rightSide.className = 'li-right-side';
+                const valueB = document.createElement('b');
+                valueB.textContent = valor;
+                rightSide.appendChild(valueB);
+
+                if (deletable) {
+                    const deleteBtn = document.createElement('span');
+                    deleteBtn.className = 'remove-btn';
+                    deleteBtn.innerHTML = '&times;';
+                    deleteBtn.title = 'Remover um processo desta cidade';
+                    deleteBtn.onclick = () => deleteCallback(nome);
+                    rightSide.appendChild(deleteBtn);
+                }
+                
+                li.appendChild(rightSide);
+
+                if (clicavel) {
+                    li.classList.add('clickable');
+                    li.onclick = (e) => { if (!e.target.classList.contains('remove-btn')) clickCallback(nome); };
+                }
+                listaDadosElement.appendChild(li);
+            });
+        }
+        
+        function renderizarSumario(titulo, valor) {
+            summaryCardContainer.innerHTML = `<div class="summary-card"><h2>${titulo}</h2><b>${valor}</b></div>`;
+        }
+
+        function mostrarCidadesDoEstado(estado) {
+            summaryCardContainer.innerHTML = '';
+            listaDadosElement.innerHTML = '';
+            const backButton = document.createElement('li');
+            backButton.className = 'clickable back-button';
+            backButton.innerHTML = `<span>&larr; Voltar para Estados</span>`;
+            backButton.onclick = () => mudarVisao('estados');
+            listaDadosElement.appendChild(backButton);
+            
+            const cidadesFiltradas = dadosPorCidade.filter(d => d.cidade.endsWith('/' + estado)).map(d => [d.cidade, d.count]);
+            renderizarLista(cidadesFiltradas, { deletable: true, deleteCallback: removerProcesso });
+        }
+
+        function mudarVisao(visao) {
+            tabs.forEach(tab => tab.classList.toggle('active', tab.id === `tab-${visao}`));
+            
+            formAdicionar.style.display = (visao === 'adicionar') ? 'block' : 'none';
+            const showList = visao !== 'adicionar';
+            listaDadosElement.style.display = showList ? 'block' : 'none';
+            summaryCardContainer.style.display = showList ? 'block' : 'none';
+            if(!showList) summaryCardContainer.innerHTML = '';
+
+
+            switch (visao) {
+                case 'processos':
+                    renderizarSumario('Total de Processos', DADOS_PROCESSOS.length);
+                    renderizarLista(dadosPorTipo, { comProgressBar: true });
+                    break;
+                case 'cidades':
+                    renderizarSumario('Total de Cidades', dadosPorCidade.length);
+                    renderizarLista(dadosPorCidade.map(d => [d.cidade, d.count]), { deletable: true, deleteCallback: removerProcesso });
+                    break;
+                case 'estados':
+                    renderizarSumario('Total de Estados', dadosPorEstado.length);
+                    renderizarLista(dadosPorEstado, { clicavel: true, clickCallback: mostrarCidadesDoEstado });
+                    break;
+            }
+        }
+        
+        function removerProcesso(cidadeParaRemover) {
+            const index = DADOS_PROCESSOS.findIndex(p => normalizar(p.cidade) === normalizar(cidadeParaRemover));
+            if (index > -1) { DADOS_PROCESSOS.splice(index, 1); salvarDados(); processarDados(); }
+        }
+
+        tabs.forEach(tab => tab.addEventListener('click', () => mudarVisao(tab.id.replace('tab-', ''))));
+        
+        const addBtn = document.getElementById('add-btn');
+        const cidadeInput = document.getElementById('cidade-input');
+        const tipoSelect = document.getElementById('tipo-processo-select');
+        const formMessage = document.getElementById('form-message');
+
+        addBtn.addEventListener('click', async () => {
+            const query = cidadeInput.value;
+            if (!query) { formMessage.textContent = 'Por favor, digite uma cidade.'; formMessage.style.color = 'red'; return; }
+
+            addBtn.disabled = true; formMessage.textContent = 'A procurar coordenadas...'; formMessage.style.color = 'blue';
+
+            try {
+                const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+
+                if (data.length > 0) {
+                    const { lat, lon } = data[0];
+                    DADOS_PROCESSOS.push({ cidade: query, lat: parseFloat(lat), lng: parseFloat(lon), tipo: tipoSelect.value });
+                    salvarDados(); processarDados();
+                    formMessage.textContent = `Processo adicionado em "${normalizar(query)}"!`;
+                    formMessage.style.color = 'green';
+                    cidadeInput.value = '';
+                } else {
+                    formMessage.textContent = 'Localidade não encontrada. Tente "Cidade/UF".';
+                    formMessage.style.color = 'red';
+                }
+            } catch (error) {
+                console.error("Erro na busca de geocodificação:", error);
+                formMessage.textContent = 'Erro de rede ao buscar coordenadas.';
+                formMessage.style.color = 'red';
+            } finally {
+                addBtn.disabled = false;
+                setTimeout(() => { formMessage.textContent = ''; }, 4000);
+            }
+        });
+        
+        async function inicializar() {
+            DADOS_PROCESSOS = carregarDados();
+            try {
+                const response = await fetch('https://raw.githubusercontent.com/codeforamerica/click_that_hood/master/public/data/brazil-states.geojson');
+                geojsonData = await response.json();
+                statesLayer = L.geoJSON(geojsonData, { style: getStateStyle }).addTo(map);
+            } catch (error) {
+                console.error("Não foi possível carregar o mapa de estados:", error);
+            }
+            processarDados();
+        }
+
+        inicializar();
+
+    </script>
+</body>
+</html>
